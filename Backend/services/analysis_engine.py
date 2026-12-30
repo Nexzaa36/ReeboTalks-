@@ -65,6 +65,43 @@ class AnalysisEngine:
 
         return round(float(self.df["Amount_INR"].mean()), 2)
 
+    def get_filtered_transactions(self, status, limit=50):
+
+        if status not in {"Success", "Failed", "Pending", "Refunded"}:
+            raise ValueError("Invalid transaction status")
+
+        filtered_df = self.df[
+            self.df["Status"] == status
+        ]
+
+        total_count = len(filtered_df)
+
+        display_columns = [
+            "Transaction_ID",
+            "Transaction_Date",
+            "UPI_App",
+            "State",
+            "Merchant_Category",
+            "Amount_INR",
+            "Status"
+        ]
+
+        records_df = filtered_df[display_columns].head(limit).copy()
+
+        records_df["Transaction_Date"] = (
+            records_df["Transaction_Date"]
+            .dt.strftime("%Y-%m-%d")
+        )
+
+        records_df = records_df.fillna("")
+
+        return {
+            "status": status,
+            "total_count": int(total_count),
+            "displayed_count": len(records_df),
+            "records": records_df.to_dict(orient="records")
+        }
+
 
 if __name__ == "__main__":
     from backend.data.loader import load_dataset
@@ -90,5 +127,19 @@ if __name__ == "__main__":
 
     print("\nStatus Distribution:")
     print(engine.get_status_distribution())
+
+    print("\nTesting successful transaction filtering:")
+
+    filtered = engine.get_filtered_transactions("Success")
+
+    print("Status:", filtered["status"])
+    print("Total matching records:", filtered["total_count"])
+    print("Records displayed:", filtered["displayed_count"])
+
+    print("\nFirst 5 successful transactions:")
+
+    for record in filtered["records"][:5]:
+        print(record)
+
 
     print("\n========== TEST COMPLETED ==========\n")
