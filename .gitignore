@@ -1,8 +1,19 @@
 roadmap.txt
+
+# Ignore raw PhonePe dataset
+datasets
+# Python
 venv/
 __pycache__/
 *.pyc
+
+# Environment
 .env
-.ipynb_checkpoints/
-.vscode/
-.DS_Store
+
+# Large datasets
+datasets/raw/*
+datasets/processed/*.csv
+
+# Keep dataset folder structure
+!datasets/raw/.gitkeep
+!datasets/processed/.gitkeep
