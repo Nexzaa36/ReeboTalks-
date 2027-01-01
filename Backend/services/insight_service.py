@@ -1,6 +1,8 @@
 
 import json
 
+from groq import RateLimitError
+
 from backend.data.loader import load_dataset
 from backend.services.query_parser import QueryParser
 from backend.services.analysis_engine import AnalysisEngine
@@ -22,9 +24,89 @@ class InsightService:
 
         print("ReeboTalks Insight Service initialized successfully!")
 
+    # ---------------------------------------
+    # PREPARE SMALL AI RESULTS
+    # ---------------------------------------
+
+    def prepare_ai_result(self, analysis_type, result):
+
+        # Scatter plot: summarize the points instead of sending all 5,000.
+        if analysis_type == "amount_vs_risk_scatter":
+
+            amounts = result.get("x", [])
+            risk_scores = result.get("y", [])
+
+            if not amounts or not risk_scores:
+                return {"total_points": 0}
+
+            return {
+                "total_points": min(len(amounts), len(risk_scores)),
+
+                "transaction_amount": {
+                    "minimum": round(min(amounts), 2),
+                    "maximum": round(max(amounts), 2),
+                    "average": round(sum(amounts) / len(amounts), 2)
+                },
+
+                "risk_score": {
+                    "minimum": round(min(risk_scores), 2),
+                    "maximum": round(max(risk_scores), 2),
+                    "average": round(sum(risk_scores) / len(risk_scores), 2)
+                }
+            }
+
+        # Box plot: summarize each UPI app's transaction amounts.
+        if analysis_type == "amount_distribution_by_app":
+
+            summary = {}
+
+            for app, amounts in result.items():
+
+                if not amounts:
+                    continue
+
+                sorted_amounts = sorted(amounts)
+
+                middle = len(sorted_amounts) // 2
+
+                summary[app] = {
+                    "sample_count": len(amounts),
+
+                    "minimum": round(min(amounts), 2),
+
+                    "maximum": round(max(amounts), 2),
+
+                    "average": round(
+                        sum(amounts) / len(amounts), 2
+                    ),
+
+                    "median": round(
+                        sorted_amounts[middle]
+                        if len(sorted_amounts) % 2
+                        else (
+                            sorted_amounts[middle - 1]
+                            + sorted_amounts[middle]
+                        ) / 2,
+                        2
+                    )
+                }
+
+            return summary
+
+        # Other analysis results remain unchanged.
+        return result
+
+    # ---------------------------------------
+    # PROCESS USER QUERY
+    # ---------------------------------------
+
     def process_query(self, user_query):
 
         try:
+
+            # ---------------------------------------
+            # UNDERSTAND USER QUERY USING GROQ
+            # ---------------------------------------
 
             parsed_query = self.parser.parse_query(user_query)
 
@@ -32,7 +114,7 @@ class InsightService:
             analysis_type = parsed_query.get("analysis_type")
             chart_type = parsed_query.get("chart_type", "none")
             filters = parsed_query.get("filters", {})
-            response_mode = parsed_query.get("response_mode", "summary")
+            response_mode = parsed_query.get("response_mode", "answer")
 
             # ---------------------------------------
             # GENERAL CHAT
@@ -40,28 +122,10 @@ class InsightService:
 
             if intent == "general_chat":
 
-                prompt = f"""
-You are ReeboTalks, an AI-powered conversational
-Exploratory Data Analysis assistant.
-
-Help users understand UPI transactions, digital
-payments, and their dataset.
-
-Answer naturally using simple and friendly English.
-Do not invent dataset statistics.
-
-User question:
-{user_query}
-
-Answer:
-"""
-
-                answer = self.groq.generate_response(prompt)
-
                 return {
                     "success": True,
                     "intent": "general_chat",
-                    "response_text": answer,
+                    "response_text": parsed_query.get("answer", ""),
                     "chart": None
                 }
 
@@ -122,23 +186,24 @@ Answer:
 
             analysis_functions = {
 
+                # Existing analysis methods
                 "total_transactions": "get_total_transactions",
-
                 "total_amount": "get_total_amount",
-
                 "success_rate": "get_success_rate",
-
                 "average_amount": "get_average_amount",
-
                 "transactions_by_app": "get_transactions_by_app",
-
                 "transactions_by_state": "get_transactions_by_state",
-
                 "amount_by_state": "get_amount_by_state",
-
                 "transactions_by_category": "get_transactions_by_category",
+                "status_distribution": "get_status_distribution",
 
-                "status_distribution": "get_status_distribution"
+                # New visualization methods
+                "daily_transactions": "get_daily_transactions",
+                "hourly_transactions": "get_hourly_transactions",
+                "transaction_amount_distribution": "get_transaction_amount_distribution",
+                "amount_vs_risk_scatter": "get_amount_vs_risk_scatter",
+                "amount_distribution_by_app": "get_amount_distribution_by_app",
+                "transactions_by_day_and_hour": "get_transactions_by_day_and_hour"
             }
 
             if analysis_type not in analysis_functions:
@@ -147,14 +212,13 @@ Answer:
                     "success": False,
                     "intent": intent,
                     "response_text": (
-                        "Sorry, I couldn't understand that analysis "
-                        "request. Please try asking in another way."
+                        "Sorry, I couldn't understand that analysis request."
                     ),
                     "chart": None
                 }
 
             # ---------------------------------------
-            # EXECUTE DATA ANALYSIS
+            # EXECUTE DATA ANALYSIS USING PYTHON
             # ---------------------------------------
 
             method_name = analysis_functions[analysis_type]
@@ -182,6 +246,7 @@ Answer:
 
             # ---------------------------------------
             # GENERATE CHART
+            # Keep complete result for Plotly
             # ---------------------------------------
 
             chart = None
@@ -195,22 +260,35 @@ Answer:
                 )
 
             # ---------------------------------------
-            # GENERATE AI INSIGHT
+            # PREPARE COMPACT RESULT FOR GROQ
+            # ---------------------------------------
+
+            ai_result = self.prepare_ai_result(
+                analysis_type=analysis_type,
+                result=result
+            )
+
+            # ---------------------------------------
+            # GENERATE AI INSIGHT USING GROQ
             # ---------------------------------------
 
             prompt = f"""
-You are ReeboTalks, an AI-powered data analysis assistant.
+You are ReeboTalks, an AI-powered exploratory data analysis assistant.
 
-Answer using ONLY the actual analysis result below.
+Answer using ONLY the actual analysis result provided below.
 
 Rules:
-1. Use simple English.
-2. Explain the important insight clearly.
-3. Include exact numbers.
-4. Format large numbers with commas.
-5. Use ₹ for Indian currency.
-6. Never invent statistics.
-7. Keep the response concise.
+1. Use simple, clear English.
+2. Directly answer the user's question.
+3. Explain important patterns and insights.
+4. Include exact numbers when relevant.
+5. Format large numbers with commas.
+6. Use ₹ for Indian currency.
+7. Never invent statistics or conclusions.
+8. Do not claim correlation or causation without evidence.
+9. Keep the response concise and useful.
+10. For chart-based questions, explain what the visualization represents.
+11. If the result contains a sample, clearly identify it as a sample.
 
 User question:
 {user_query}
@@ -218,8 +296,11 @@ User question:
 Analysis type:
 {analysis_type}
 
-Actual dataset result:
-{json.dumps(result, default=str, ensure_ascii=False)}
+Chart type:
+{chart_type}
+
+Actual dataset analysis summary:
+{json.dumps(ai_result, default=str, ensure_ascii=False)}
 
 Provide the explanation:
 """
@@ -234,6 +315,30 @@ Provide the explanation:
                 "result": result,
                 "chart": chart
             }
+
+        # ---------------------------------------
+        # GROQ RATE LIMIT ERROR
+        # ---------------------------------------
+
+        except RateLimitError as error:
+
+            print("Groq Rate Limit Error:", str(error))
+
+            return {
+                "success": False,
+                "intent": "error",
+                "response_text": (
+                    "ReeboTalks has temporarily reached its Groq AI "
+                    "request limit. Please wait for the quota to reset "
+                    "and try again."
+                ),
+                "error": "groq_rate_limit",
+                "chart": None
+            }
+
+        # ---------------------------------------
+        # GENERAL ERROR HANDLING
+        # ---------------------------------------
 
         except Exception as error:
 
@@ -264,10 +369,12 @@ if __name__ == "__main__":
     test_queries = [
         "Hello!",
         "What do you do?",
-        "What is UPI?",
+        "What is the full form of UPI?",
         "Show me only successful transactions.",
         "How many transactions failed?",
-        "Which UPI app has the highest number of transactions?"
+        "Which UPI app has the highest number of transactions?",
+        "Show transaction amount versus risk score as a scatter plot.",
+        "Compare transaction amount distributions across UPI apps using a box plot."
     ]
 
     for query in test_queries:
@@ -292,9 +399,18 @@ if __name__ == "__main__":
                 print("Total matching records:", result["total_count"])
                 print("Displayed records:", result["displayed_count"])
 
+            elif response.get("analysis_type") in [
+                "amount_vs_risk_scatter",
+                "amount_distribution_by_app"
+            ]:
+
+                print("Full chart data retained for visualization.")
+
             else:
 
                 print("Result:", result)
+
+        print("Chart generated:", response.get("chart") is not None)
 
         print("-------------------------------------------")
 

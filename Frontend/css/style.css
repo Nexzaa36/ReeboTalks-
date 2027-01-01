@@ -565,3 +565,41 @@ button {
         font-size: 20px;
     }
 }
+.message-text h1,
+.message-text h2,
+.message-text h3 {
+    margin: 12px 0 8px;
+    font-weight: 600;
+}
+
+.message-text p {
+    margin: 8px 0;
+    line-height: 1.6;
+}
+
+.message-text ul,
+.message-text ol {
+    margin: 8px 0;
+    padding-left: 24px;
+}
+
+.message-text li {
+    margin-bottom: 5px;
+}
+
+.message-text strong {
+    font-weight: 700;
+}
+
+.message-text code {
+    background: #f0f0f5;
+    padding: 2px 5px;
+    border-radius: 4px;
+}
+
+.message-text pre {
+    overflow-x: auto;
+    padding: 12px;
+    border-radius: 8px;
+    background: #f0f0f5;
+}

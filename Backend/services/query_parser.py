@@ -25,7 +25,27 @@ class QueryParser:
             "transactions_by_state",
             "amount_by_state",
             "transactions_by_category",
-            "status_distribution"
+            "status_distribution",
+            "daily_transactions",
+            "hourly_transactions",
+            "transaction_amount_distribution",
+            "amount_vs_risk_scatter",
+            "amount_distribution_by_app",
+            "transactions_by_day_and_hour"
+        }
+
+        self.allowed_chart_types = {
+            "bar",
+            "horizontal_bar",
+            "line",
+            "area",
+            "pie",
+            "donut",
+            "histogram",
+            "scatter",
+            "box",
+            "heatmap",
+            "none"
         }
 
         self.allowed_statuses = {
@@ -38,15 +58,14 @@ class QueryParser:
     def parse_query(self, user_query):
 
         prompt = f"""
-You are the NLP query understanding engine of ReeboTalks.
+You are the AI query understanding engine of ReeboTalks.
 
-ReeboTalks can:
-- Chat normally with users.
-- Explain UPI and digital payments.
-- Analyze UPI transaction datasets.
-- Filter transactions by status.
+ReeboTalks is an AI-powered conversational Exploratory
+Data Analysis assistant focused on UPI transactions.
 
-Classify the user's question into exactly one of these intents:
+Understand the user's question and classify it.
+
+AVAILABLE INTENTS:
 
 1. general_chat
 2. data_analysis
@@ -54,28 +73,12 @@ Classify the user's question into exactly one of these intents:
 
 GENERAL CHAT:
 
-Use general_chat for:
-- Greetings and introductions.
-- What is UPI?
-- What can ReeboTalks do?
-- General explanations and conversations.
+Use general_chat for greetings, introductions,
+general UPI explanations and unrelated questions.
 
-Set analysis_type to null.
-Set chart_type to none.
-Set response_mode to answer.
+Generate a helpful answer using your knowledge.
 
 DATA ANALYSIS:
-
-Use data_analysis for questions involving:
-- Total transactions.
-- Total transaction amount.
-- Success rate.
-- Average transaction amount.
-- Transactions by UPI app.
-- Transactions by state.
-- Transaction amount by state.
-- Transactions by merchant category.
-- Transaction status distribution.
 
 Available analysis types:
 
@@ -88,60 +91,137 @@ transactions_by_state
 amount_by_state
 transactions_by_category
 status_distribution
+daily_transactions
+hourly_transactions
+transaction_amount_distribution
+amount_vs_risk_scatter
+amount_distribution_by_app
+transactions_by_day_and_hour
+
+CHART SELECTION:
+
+Choose the most appropriate chart based on the question.
+
+bar:
+Category comparisons and transaction counts.
+
+horizontal_bar:
+Rankings and comparisons where category labels
+are better displayed horizontally.
+
+line:
+Changes and trends over time.
+
+area:
+Transaction volume trends over time.
+
+pie:
+Proportions and distributions.
+
+donut:
+Proportions and distributions with a central hole.
+
+histogram:
+Distribution of numerical values such as transaction amounts.
+
+scatter:
+Relationships between two numerical variables,
+such as transaction amount and risk score.
+
+box:
+Distribution and spread of transaction amounts
+across UPI apps.
+
+heatmap:
+Transaction activity across two dimensions,
+such as weekday and hour.
+
+none:
+Numerical questions that do not request a chart.
+
+ANALYSIS TYPE SELECTION:
+
+- Daily transaction trends:
+  daily_transactions
+
+- Hourly transaction trends:
+  hourly_transactions
+
+- Transaction amount distribution:
+  transaction_amount_distribution
+
+- Amount versus risk score:
+  amount_vs_risk_scatter
+
+- Transaction amount comparison across UPI apps:
+  amount_distribution_by_app
+
+- Transaction activity by weekday and hour:
+  transactions_by_day_and_hour
+
+- UPI app transaction comparison:
+  transactions_by_app
+
+- State transaction comparison:
+  transactions_by_state
+
+- Transaction amount by state:
+  amount_by_state
+
+- Merchant category comparison:
+  transactions_by_category
+
+- Transaction status distribution:
+  status_distribution
+
+- Total transaction count:
+  total_transactions
+
+- Total transaction amount:
+  total_amount
+
+- Success rate:
+  success_rate
+
+- Average transaction amount:
+  average_amount
 
 FILTERED TRANSACTIONS:
 
-Use filtered_transactions when the user wants
-to see or count transactions having a particular status.
+Use filtered_transactions when the user requests
+individual records or counts for one transaction status.
 
 Supported statuses:
 Success, Failed, Pending, Refunded.
 
 Examples:
 
-"Show me only successful transactions."
-intent = filtered_transactions
-status = Success
-response_mode = records
+Show successful transactions:
+status = Success, response_mode = records
 
-"Show failed transactions."
-intent = filtered_transactions
-status = Failed
-response_mode = records
+How many transactions failed?
+status = Failed, response_mode = count
 
-"How many transactions failed?"
-intent = filtered_transactions
-status = Failed
-response_mode = count
-
-"Count successful transactions."
-intent = filtered_transactions
-status = Success
-response_mode = count
-
-"List pending transactions."
-intent = filtered_transactions
-status = Pending
-response_mode = records
+List pending transactions:
+status = Pending, response_mode = records
 
 IMPORTANT RULES:
 
-- Showing individual records means filtered_transactions.
+- Individual transaction records mean filtered_transactions.
 - Counting one particular status means filtered_transactions.
-- Comparing all transaction statuses means data_analysis
-  with analysis_type = status_distribution.
-- Never classify a single-status filter as status_distribution.
-- Never classify a normal greeting as data_analysis.
-- Do not invent a status.
+- Comparing all statuses means data_analysis.
+- Never invent analysis types or transaction statuses.
+- Do not invent dataset statistics.
+- Do not create charts for ordinary numerical questions.
+- If the user explicitly requests a chart, choose an appropriate chart.
+- filtered_transactions must always use chart_type none.
+- Use only analysis types supported above.
+- If the user asks for a visualization but does not specify
+  its type, select the most suitable chart.
 
-CHART RULES:
+Return ONLY valid JSON.
 
-- Use bar for category comparisons.
-- Use pie for distributions.
-- Use none when no chart is needed.
-- filtered_transactions should always use none.
-
-Return ONLY valid JSON in this format:
+Use this exact structure:
 
 {{
     "intent": "general_chat",
@@ -151,9 +231,12 @@ Return ONLY valid JSON in this format:
         "status": null
     }},
     "response_mode": "answer",
-    "is_supported": true,
+    "answer": "AI-generated general answer",
     "reason": "Short explanation"
 }}
+
+For data_analysis and filtered_transactions,
+answer can be an empty string.
 
 User question:
 {user_query}
@@ -178,15 +261,13 @@ User question:
             intent = result.get("intent")
 
             if intent not in self.allowed_intents:
-
-                raise ValueError("Invalid intent")
+                raise ValueError("Invalid intent returned by Groq.")
 
             analysis_type = result.get("analysis_type")
 
             chart_type = result.get("chart_type", "none")
 
-            if chart_type not in {"bar", "pie", "none"}:
-
+            if chart_type not in self.allowed_chart_types:
                 chart_type = "none"
 
             filters = result.get("filters") or {}
@@ -194,7 +275,6 @@ User question:
             status = filters.get("status")
 
             if status not in self.allowed_statuses:
-
                 status = None
 
             response_mode = result.get(
@@ -203,13 +283,14 @@ User question:
             )
 
             if response_mode not in {"answer", "count", "records"}:
-
                 response_mode = "answer"
 
-            # ---------------------------------------
-            # VALIDATE GENERAL CHAT
-            # ---------------------------------------
+            answer = result.get("answer", "")
 
+            if not isinstance(answer, str):
+                answer = ""
+
+            # GENERAL CHAT
             if intent == "general_chat":
 
                 analysis_type = None
@@ -217,137 +298,65 @@ User question:
                 status = None
                 response_mode = "answer"
 
-            # ---------------------------------------
-            # VALIDATE FILTERED TRANSACTIONS
-            # ---------------------------------------
+                if not answer.strip():
+                    raise ValueError(
+                        "Groq did not generate a general chat answer."
+                    )
 
+            # FILTERED TRANSACTIONS
             elif intent == "filtered_transactions":
 
                 analysis_type = "filtered_transactions"
                 chart_type = "none"
 
                 if status is None:
-
-                    raise ValueError("Missing or invalid transaction status")
+                    raise ValueError(
+                        "Missing or invalid transaction status."
+                    )
 
                 if response_mode == "answer":
-
                     response_mode = "records"
 
-            # ---------------------------------------
-            # VALIDATE DATA ANALYSIS
-            # ---------------------------------------
-
+            # DATA ANALYSIS
             elif intent == "data_analysis":
 
                 if analysis_type not in self.allowed_analysis_types:
-
-                    raise ValueError("Invalid analysis type")
+                    raise ValueError(
+                        "Invalid analysis type returned by Groq."
+                    )
 
                 status = None
 
-                if analysis_type == "status_distribution":
-
-                    chart_type = (
-                        chart_type
-                        if chart_type in {"bar", "pie"}
-                        else "pie"
-                    )
-
                 if response_mode not in {"answer", "count"}:
-
                     response_mode = "answer"
 
             return {
-
                 "intent": intent,
-
                 "analysis_type": analysis_type,
-
                 "chart_type": chart_type,
-
                 "filters": {
                     "status": status
                 },
-
                 "response_mode": response_mode,
-
+                "answer": answer,
                 "is_supported": True,
-
-                "reason": str(
-                    result.get("reason", "")
-                )
+                "reason": str(result.get("reason", ""))
             }
 
-        
         except (
             json.JSONDecodeError,
             ValueError,
             TypeError,
             AttributeError,
             IndexError
-        ):
+        ) as error:
 
-            # ---------------------------------------
-            # RULE-BASED FALLBACK
-            # ---------------------------------------
+            print("Query Parser Error:", str(error))
 
-            query = user_query.lower()
+            raise ValueError(
+                "Groq returned an invalid query classification."
+            ) from error
 
-            # UPI app transaction comparison
-            if (
-                "app" in query
-                and (
-                    "transaction" in query
-                    or "payment" in query
-                )
-            ):
-
-                return {
-                    "intent": "data_analysis",
-                    "analysis_type": "transactions_by_app",
-                    "chart_type": "bar",
-                    "filters": {"status": None},
-                    "response_mode": "answer",
-                    "is_supported": True,
-                    "reason": "Rule-based UPI app analysis."
-                }
-
-            # General conversation fallback
-            return {
-                "intent": "general_chat",
-                "analysis_type": None,
-                "chart_type": "none",
-                "filters": {"status": None},
-                "response_mode": "answer",
-                "is_supported": True,
-                "reason": "Using general conversation mode."
-            }
-
-
-            return {
-
-                "intent": "general_chat",
-
-                "analysis_type": None,
-
-                "chart_type": "none",
-
-                "filters": {
-                    "status": None
-                },
-
-                "response_mode": "answer",
-
-                "is_supported": True,
-
-                "reason": "Using general conversation mode."
-            }
-
-
-# ===========================================
-# TESTING
-# ===========================================
 
 if __name__ == "__main__":
 
@@ -356,29 +365,31 @@ if __name__ == "__main__":
     parser = QueryParser()
 
     test_queries = [
-
-        "Hello!",
-
-        "What do you do?",
-
-        "What is UPI?",
-
-        "Which UPI app has the highest number of transactions?",
-
-        "Show me only successful transactions.",
-
-        "How many transactions failed?",
-
-        "Show the complete transaction status distribution."
-
+        "Create a bar chart of transactions by UPI app.",
+        "Show daily transaction trends using a line graph.",
+        "Visualize hourly transactions.",
+        "Create a histogram of transaction amounts.",
+        "Show transaction amount versus risk score as a scatter plot.",
+        "Compare transaction amount distributions across UPI apps using a box plot.",
+        "Create a heatmap of transactions by weekday and hour.",
+        "Show transaction status distribution as a donut chart.",
+        "What is the average transaction amount?",
+        "Show successful transactions.",
+        "What is the full form of UPI?"
     ]
 
     for query in test_queries:
 
         print("\nUser Question:", query)
 
-        result = parser.parse_query(query)
+        try:
 
-        print(json.dumps(result, indent=4))
+            result = parser.parse_query(query)
+
+            print(json.dumps(result, indent=4))
+
+        except Exception as error:
+
+            print("Test Error:", str(error))
 
     print("\n========== TEST COMPLETED ==========\n")
